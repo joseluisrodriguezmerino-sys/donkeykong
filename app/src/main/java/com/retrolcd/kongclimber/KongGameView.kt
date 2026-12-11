@@ -29,8 +29,10 @@ class KongGameView(context: Context) : View(context) {
         const val FRAME_MS = 16L
         const val PLAYER_MIN_X = 65f
         const val PLAYER_MAX_X = 335f
-        const val PLAYER_SPEED = 2.85f
-        const val CLIMB_DURATION_MS = 720f
+        const val PLAYER_SPEED = 4.15f
+        const val CLIMB_DURATION_MS = 460f
+        const val CLIMB_SNAP_RANGE = 74f
+        const val TAP_WALK_STEP = 16f
         const val GRAVITY = 0.0022f
         const val JUMP_IMPULSE = -0.67f
         val LEVEL_Y = floatArrayOf(520f, 474f, 428f, 262f)
@@ -76,11 +78,15 @@ class KongGameView(context: Context) : View(context) {
     private var climbProgress = 0f
     private var climbX = 0f
     private var heldDirection = 0f
+    // Mobile-friendly assist: pressing UP guides the rescuer to the next ladder, then climbs.
+    private var autoClimbPending = false
+    private var autoClimbX = 0f
+    private var autoClimbLevel = -1
 
-    private var lives = 3
+    private var lives = 5
     private var score = 0
     private var elapsedMs = 0f
-    private var barrelSpawnMs = 900f
+    private var barrelSpawnMs = 5000f
     private var invulnerableMs = 0f
     private var gameOver = false
     private var won = false
@@ -140,10 +146,13 @@ class KongGameView(context: Context) : View(context) {
         climbProgress = 0f
         climbX = 0f
         heldDirection = 0f
-        lives = 3
+        autoClimbPending = false
+        autoClimbX = 0f
+        autoClimbLevel = -1
+        lives = 5
         score = 0
         elapsedMs = 0f
-        barrelSpawnMs = 850f
+        barrelSpawnMs = 5000f
         invulnerableMs = 0f
         gameOver = false
         won = false
@@ -157,7 +166,6 @@ class KongGameView(context: Context) : View(context) {
         pauseOverlay = false
         lastScoreLife = 0
         barrels.clear()
-        barrels += Barrel(326f, 2, -1f, 1.55f)
         invalidate()
     }
 
@@ -180,7 +188,19 @@ class KongGameView(context: Context) : View(context) {
                 sounds.play(RetroSound.Effect.CLIMB)
             }
         } else {
-            if (heldDirection != 0f) {
+            if (autoClimbPending) {
+                // Move to the next ladder automatically when UP is tapped on a phone.
+                val distance = autoClimbX - playerX
+                val step = PLAYER_SPEED * 1.35f * (deltaMs / 16f)
+                if (abs(distance) <= max(7f, step)) {
+                    playerX = autoClimbX
+                    beginClimb(autoClimbLevel, autoClimbX)
+                } else {
+                    val direction = if (distance < 0f) -1f else 1f
+                    playerX = (playerX + direction * step)
+                        .coerceIn(PLAYER_MIN_X, PLAYER_MAX_X)
+                }
+            } else if (heldDirection != 0f) {
                 // At the marked switch, pressing LEFT starts the crane.
                 if (level == 3 && heldDirection < 0f && playerX <= 105f && !craneActive && wiresLeft > 0) {
                     activateCrane()
@@ -219,11 +239,11 @@ class KongGameView(context: Context) : View(context) {
         }
 
         barrelSpawnMs -= deltaMs
-        if (barrelSpawnMs <= 0f && barrels.size < 5) {
-            val ramp = (elapsedMs / 70000f).coerceAtMost(0.65f)
-            barrels += Barrel(326f, 2, -1f, 1.55f + ramp)
+        if (barrelSpawnMs <= 0f && barrels.size < 3) {
+            val ramp = (elapsedMs / 90000f).coerceAtMost(0.35f)
+            barrels += Barrel(326f, 2, -1f, 1.25f + ramp)
             sounds.play(RetroSound.Effect.BARREL)
-            barrelSpawnMs = (3100f - elapsedMs / 35f).coerceAtLeast(1750f)
+            barrelSpawnMs = (4700f - elapsedMs / 70f).coerceAtLeast(3200f)
         }
 
         val barrelIterator = barrels.iterator()
@@ -286,7 +306,7 @@ class KongGameView(context: Context) : View(context) {
     private fun loseLife() {
         lives -= 1
         flashMs = 560f
-        invulnerableMs = 1700f
+        invulnerableMs = 2300f
         playerX = 82f
         level = 0
         jumpOffset = 0f
@@ -295,6 +315,8 @@ class KongGameView(context: Context) : View(context) {
         climbFrom = -1
         climbTo = -1
         climbProgress = 0f
+        autoClimbPending = false
+        autoClimbLevel = -1
         craneActive = false
         heldDirection = 0f
         sounds.play(RetroSound.Effect.HIT)
@@ -311,6 +333,7 @@ class KongGameView(context: Context) : View(context) {
             return
         }
         if (climbFrom < 0 && jumpOffset == 0f) {
+            autoClimbPending = false
             jumpVelocity = JUMP_IMPULSE
             jumpOffset = -0.5f
             jumpAgeMs = 1f
@@ -330,14 +353,27 @@ class KongGameView(context: Context) : View(context) {
             !up && level == 2 -> 106f
             else -> 292f
         }
-        if (abs(playerX - ladderX) <= 38f) {
-            climbFrom = level
-            climbTo = targetLevel
-            climbProgress = 0f
-            climbX = ladderX
-            playerX = ladderX
-            sounds.play(RetroSound.Effect.CLIMB)
+        if (abs(playerX - ladderX) <= CLIMB_SNAP_RANGE) {
+            beginClimb(targetLevel, ladderX)
+        } else {
+            // A single UP tap is forgiving on touch screens: walk to the correct ladder,
+            // align with it and climb. Left/right movement still remains fully available.
+            autoClimbPending = true
+            autoClimbX = ladderX
+            autoClimbLevel = targetLevel
+            heldDirection = 0f
         }
+    }
+
+    private fun beginClimb(targetLevel: Int, ladderX: Float) {
+        climbFrom = level
+        climbTo = targetLevel
+        climbProgress = 0f
+        climbX = ladderX
+        playerX = ladderX
+        autoClimbPending = false
+        autoClimbLevel = -1
+        sounds.play(RetroSound.Effect.CLIMB)
     }
 
     private fun activateCrane() {
@@ -554,14 +590,19 @@ class KongGameView(context: Context) : View(context) {
         }
 
         if (level == 3 && climbFrom < 0) {
-            val feet = if (climbFrom >= 0) LEVEL_Y[climbFrom] else LEVEL_Y[3] + jumpOffset
+            val feet = LEVEL_Y[3] + jumpOffset
             val blink = invulnerableMs > 0f && (frame / 4) % 2 == 0
             if (!blink) drawPlayer(canvas, playerX, feet)
-        } else if (climbFrom == 3 || climbTo == 3) {
+        } else if (climbTo == 3 && climbFrom == 2) {
+            // Reappear at the top display as the rescuer emerges from the hinge.
             val p = climbProgress.coerceIn(0f, 1f)
-            val fromY = LEVEL_Y[climbFrom.coerceAtLeast(0)]
-            val toY = LEVEL_Y[climbTo.coerceAtLeast(0)]
-            val feet = fromY + (toY - fromY) * p
+            if (p >= 0.66f) {
+                val upperP = ((p - 0.66f) / 0.34f).coerceIn(0f, 1f)
+                drawPlayer(canvas, playerX, 282f - 20f * upperP)
+            }
+        } else if (climbFrom == 3) {
+            val p = climbProgress.coerceIn(0f, 1f)
+            val feet = LEVEL_Y[3] + (LEVEL_Y[2] - LEVEL_Y[3]) * p
             drawPlayer(canvas, playerX, feet)
         }
 
@@ -578,6 +619,7 @@ class KongGameView(context: Context) : View(context) {
         canvas.drawRect(51f, 371f, 349f, 556f, paint)
         text("SCORE  ${score.toString().padStart(4, '0')}", 105f, 390f, 8f, INK)
         text("MEN  ${"●".repeat(lives)}", 294f, 390f, 8f, INK)
+        text("DERECHA: PRIMERA ESCALERA", 200f, 407f, 5.5f, INK_FAINT)
 
         // Two small access ladders align across the folded hinge into the upper display.
         drawGirder(canvas, 65f, LEVEL_Y[2], 337f)
@@ -606,7 +648,7 @@ class KongGameView(context: Context) : View(context) {
             drawPlayer(canvas, playerX, feet)
         }
 
-        text("DODGE BARRELS  •  CLIMB TO THE CRANE", 200f, 548f, 6f, INK_FAINT)
+        text("PULSA ↑: IR A ESCALERA Y SUBIR", 200f, 548f, 6f, INK_FAINT)
         canvas.restore()
     }
 
@@ -804,6 +846,10 @@ class KongGameView(context: Context) : View(context) {
                     val relY = y - 648f
                     if (abs(relX) > abs(relY)) {
                         heldDirection = if (relX < 0f) -1f else 1f
+                        autoClimbPending = false
+                        // A short tap still moves a useful step; holding keeps walking.
+                        playerX = (playerX + heldDirection * TAP_WALK_STEP)
+                            .coerceIn(PLAYER_MIN_X, PLAYER_MAX_X)
                         if (heldDirection < 0f && level == 3 && playerX <= 105f) activateCrane()
                     } else {
                         heldDirection = 0f
@@ -833,6 +879,7 @@ class KongGameView(context: Context) : View(context) {
                     val relX = x - 103f
                     val relY = y - 648f
                     heldDirection = if (abs(relX) > abs(relY)) {
+                        autoClimbPending = false
                         if (relX < 0f) -1f else 1f
                     } else 0f
                 }
@@ -850,10 +897,14 @@ class KongGameView(context: Context) : View(context) {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> {
+                autoClimbPending = false
                 heldDirection = -1f
                 if (level == 3 && playerX <= 105f) activateCrane()
             }
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> heldDirection = 1f
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
+                autoClimbPending = false
+                heldDirection = 1f
+            }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> climb(true)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> climb(false)
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER -> jump()
