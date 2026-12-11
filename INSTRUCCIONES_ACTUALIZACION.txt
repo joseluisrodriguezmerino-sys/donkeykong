@@ -1,0 +1,43 @@
+KONG LCD 1.1 - ACTUALIZACION DEL PROYECTO EXISTENTE
+
+No hace falta volver a crear el repositorio ni volver a subir la carpeta .github.
+Conserva el workflow que ya tienes en GitHub con android-actions/setup-android@v4.
+
+Para actualizar tu repositorio existente, descomprime el ZIP y copia/sustituye
+los archivos manteniendo exactamente las mismas rutas:
+
+1) app/src/main/java/com/retrolcd/kongclimber/KongGameView.kt
+   Sustituye el archivo anterior.
+
+2) app/src/main/java/com/retrolcd/kongclimber/RetroSound.kt
+   Añade este archivo nuevo.
+
+3) app/src/main/res/raw/
+   Añade la carpeta raw completa con los ocho WAV: barrel, climb, crane,
+   cut, extra_life, hit, jump y win.
+
+4) app/build.gradle.kts y app/src/main/AndroidManifest.xml
+   Sustituye ambos archivos para actualizar el numero de version y el nombre.
+
+5) README.md
+   Opcional: sustituye el README para reflejar los nuevos controles.
+
+Después confirma los cambios (Commit changes). El workflow Build Android APK
+se ejecutará y producirá el artefacto kong-lcd-debug-apk.
+
+IMPORTANTE: el ZIP de actualización NO incluye .github a propósito; no hace
+falta cambiar tu android.yml si ya lo has actualizado a v4.
+
+NOVEDADES 1.1
+- Carcasa naranja abatible con dos pantallas LCD independientes.
+- Pantalla superior con Kong, personaje cautivo, grúa, gancho y cuatro cables.
+- Pantalla inferior con plataformas, escaleras, barriles y jugador.
+- Objetivo de activar la grúa y cortar los cuatro cables con el gancho.
+- Salto más alto y detección de colisión por solapamiento vertical/horizontal,
+  con un pequeño margen de despegue para evitar golpes injustos al saltar cerca.
+- Efectos WAV originales: salto, barril, escalera, grúa, corte, golpe, victoria
+  y vida extra. Incluye botón SOUND ON/OFF.
+
+La compilación Android completa no se ha ejecutado en este entorno. El código
+Kotlin se ha comprobado con compilador Kotlin y stubs locales de la API Android;
+la compilación final del APK debe realizarla GitHub Actions en tu repositorio.
